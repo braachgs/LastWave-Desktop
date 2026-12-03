@@ -7,7 +7,15 @@ on:
   push:
     tags:
       - "v*"
+    # A push to this branch also builds the installer and uploads it as a
+    # workflow artifact (the release job below still needs a v* tag).
+    branches:
+      - hardened-2.6.2
   workflow_dispatch:
+
+env:
+  LW_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v2.6.2-hardened.1' }}
+  LW_PACKAGE: ${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/hardened-2.6.2' }}
 
 permissions:
   contents: write
@@ -48,7 +56,7 @@ jobs:
         run: flutter build windows --release
 
       - name: Upload Windows Artifact
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+        if: env.LW_PACKAGE != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: LastWave-Desktop-Windows
@@ -57,42 +65,54 @@ jobs:
       # The single-file installer is release-only (v* tags): PR/push
       # builds stop at the raw Release folder above.
       - name: Build Inno Setup installer
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.LW_PACKAGE == 'true'
         shell: pwsh
         run: |
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) {
             choco install innosetup --no-progress -y
           }
-          $ver = '${{ github.ref_name }}'.TrimStart('v')
+          $ver = $env:LW_VERSION.TrimStart('v')
           $verNum = ($ver -replace '[^0-9.].*$', '')
           if (-not $verNum) { $verNum = '1.0.0.0' }
           & $iscc "/DMyAppVersion=$ver" "/DMyAppVersionNum=$verNum" windows\installer.iss
           Get-ChildItem build\windows\installer\
 
       - name: Stamp Valid PE Checksum on Installer
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.LW_PACKAGE == 'true'
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Path "." -Filter "*setup*.exe" -Recurse | Select-Object -First 1
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=LastWave" -CertStoreLocation "Cert:\CurrentUser\My"
           Set-AuthenticodeSignature -FilePath $exe.FullName -Certificate $cert -HashAlgorithm SHA256
 
+      - name: Record installer SHA-256
+        if: env.LW_PACKAGE == 'true'
+        shell: pwsh
+        run: |
+          Get-ChildItem build\windows\installer\lastwave_*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Tee-Object -FilePath "$($_.FullName).sha256.txt"
+            "``$h``  $($_.Name)" >> $env:GITHUB_STEP_SUMMARY
+          }
+
       - name: Upload Windows Installer
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.LW_PACKAGE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: LastWave-Windows-Installer
-          path: build\windows\installer\lastwave_*.exe
+          path: |
+            build\windows\installer\lastwave_*.exe
+            build\windows\installer\lastwave_*.sha256.txt
 
       # Portable zip is release-only (v* tags): the raw Release folder
       # above zipped as-is (lastwave_desktop.exe + bundled DLLs/data),
       # no install step — run in place.
       - name: Build Windows portable zip
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.LW_PACKAGE == 'true'
         shell: pwsh
         run: |
-          $ver = '${{ github.ref_name }}'.TrimStart('v')
+          $ver = $env:LW_VERSION.TrimStart('v')
           $zip = "lastwave_${ver}_windows-x86_64-portable.zip"
           if (Get-Command 7z -ErrorAction SilentlyContinue) {
             7z a -tzip -mx=5 $zip .\build\windows\x64\runner\Release\*
@@ -102,7 +122,7 @@ jobs:
           Get-ChildItem $zip
 
       - name: Upload Windows Portable
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.LW_PACKAGE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: LastWave-Windows-Portable
