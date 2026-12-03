@@ -424,7 +424,18 @@ class Prefs {
   /// high-refresh lyrics tickers, and ambient mesh animations to ensure
   /// smooth, low-latency playback on modest hardware (Intel HD Graphics,
   /// dual-core CPUs, laptops on battery).
-  bool get performanceMode => _sp.getBool('lw_performance_mode') ?? false;
+  ///
+  /// Hardened build: Performance Mode is switched on once, the first time
+  /// this build reads it, so an existing install that had it off is
+  /// covered too. After that the user's own choice in Settings stands.
+  bool get performanceMode {
+    if (!(_sp.getBool('lw_hardened_perf_default_v1') ?? false)) {
+      _sp.setBool('lw_hardened_perf_default_v1', true);
+      _sp.setBool('lw_performance_mode', true);
+      return true;
+    }
+    return _sp.getBool('lw_performance_mode') ?? true;
+  }
   Future<void> setPerformanceMode(bool v) =>
       _sp.setBool('lw_performance_mode', v);
 

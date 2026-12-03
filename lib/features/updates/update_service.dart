@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,17 +73,31 @@ class AppReleaseAsset {
   final String downloadUrl;
   final int size;
 
+  /// Lower-case hex SHA-256 that GitHub computed for this asset when it was
+  /// uploaded (the API's `digest` field, `sha256:<hex>`). Null when GitHub
+  /// gives none (assets uploaded before GitHub started recording digests).
+  final String? sha256Hex;
+
   const AppReleaseAsset({
     required this.name,
     required this.downloadUrl,
     required this.size,
+    this.sha256Hex,
   });
 
   factory AppReleaseAsset.fromJson(Map<String, dynamic> json) {
+    final rawDigest = json['digest'];
+    final digest = rawDigest is String ? rawDigest.trim().toLowerCase() : null;
+    String? hex;
+    if (digest != null && digest.startsWith('sha256:')) {
+      final h = digest.substring('sha256:'.length);
+      if (RegExp(r'^[0-9a-f]{64}$').hasMatch(h)) hex = h;
+    }
     return AppReleaseAsset(
       name: json['name'] as String? ?? '',
       downloadUrl: json['browser_download_url'] as String? ?? '',
       size: (json['size'] as num?)?.toInt() ?? 0,
+      sha256Hex: hex,
     );
   }
 }
@@ -330,6 +345,14 @@ class UpdateService {
     if (asset == null || asset.downloadUrl.isEmpty) {
       throw StateError('No suitable release asset found for this platform.');
     }
+    // Hardened build: nothing is opened or run unless GitHub published a
+    // SHA-256 for the file and the download matches it.
+    if (asset.sha256Hex == null) {
+      throw StateError(
+          'GitHub did not publish a SHA-256 checksum for ${asset.name}, so '
+          'this build will not install it automatically. Download it from '
+          'the release page in your browser instead.');
+    }
 
     final tempDir = await getTemporaryDirectory();
     final fileName = asset.name.isNotEmpty
@@ -354,6 +377,19 @@ class UpdateService {
         onProgress(received, total);
       },
     );
+
+    // Hardened build: verify the download against GitHub's checksum before
+    // anything is opened or run. A mismatch deletes the file.
+    final actual =
+        (await sha256.bind(File(savePath).openRead()).first).toString();
+    if (actual != asset.sha256Hex) {
+      try {
+        File(savePath).deleteSync();
+      } catch (_) {}
+      throw StateError(
+          'Checksum mismatch for ${asset.name}: expected ${asset.sha256Hex}, '
+          'got $actual. The file was deleted and nothing was installed.');
+    }
 
     // Launch the downloaded package / installer
     if (Platform.isWindows) {

@@ -30,9 +30,11 @@ import '../../features/performance/performance_controller.dart';
 /// path. Off by default everywhere; see the note at its use.
 const bool _artworkHardwarePresent = bool.fromEnvironment('LW_ARTWORK_HW');
 
-/// `--dart-define=LW_ARTWORK_SW_DECODE=1` forces CPU decode on Windows.
+/// Hardened build: CPU decode is the default on Windows, so the GPU video
+/// decoder is never touched. `--dart-define=LW_ARTWORK_GPU_DECODE=1`
+/// restores the upstream D3D11VA copy-back path for comparison.
 const bool _forceSoftwareDecode =
-    bool.fromEnvironment('LW_ARTWORK_SW_DECODE');
+    !bool.fromEnvironment('LW_ARTWORK_GPU_DECODE');
 
 /// Decoder for motion art. Windows uses D3D11VA in *copy-back* mode: the
 /// GPU decodes, frames come back to system memory, and presentation stays

@@ -96,14 +96,20 @@ class QuickJsCipher {
     if (_lib != null) return true;
     if (_initFailed) return false;
 
-    final candidates = <String>[
-      'quickjs_cipher.dll',
-      p.join(Directory.current.path, 'quickjs_cipher.dll'),
-      p.join(Directory.current.path, 'windows', 'quickjs_cipher.dll'),
-      p.join(Directory.current.path, 'windows', 'runner', 'quickjs_cipher.dll'),
-      p.join(Directory.current.path, 'assets', 'native', 'windows', 'quickjs_cipher.dll'),
-      p.join(p.dirname(Platform.resolvedExecutable), 'quickjs_cipher.dll'),
-    ];
+    // Hardened build: on Windows only the app's own install folder is
+    // searched. The upstream list also tried the bare name and the current
+    // working directory, which lets a planted DLL be loaded into the app.
+    final exeDir = p.dirname(Platform.resolvedExecutable);
+    final candidates = Platform.isWindows
+        ? <String>[p.join(exeDir, 'quickjs_cipher.dll')]
+        : <String>[
+            'quickjs_cipher.dll',
+            p.join(Directory.current.path, 'quickjs_cipher.dll'),
+            p.join(Directory.current.path, 'windows', 'quickjs_cipher.dll'),
+            p.join(Directory.current.path, 'windows', 'runner', 'quickjs_cipher.dll'),
+            p.join(Directory.current.path, 'assets', 'native', 'windows', 'quickjs_cipher.dll'),
+            p.join(exeDir, 'quickjs_cipher.dll'),
+          ];
 
     for (final path in candidates) {
       if (File(path).existsSync()) {
@@ -115,6 +121,12 @@ class QuickJsCipher {
           debugPrint('Failed to load QuickJS from $path: $e');
         }
       }
+    }
+
+    if (Platform.isWindows) {
+      // No bare-name fallback on Windows (see the note above).
+      _initFailed = true;
+      return false;
     }
 
     try {

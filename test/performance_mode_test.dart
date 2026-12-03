@@ -24,6 +24,12 @@ void main() {
       ],
     );
 
+    // Hardened build: a fresh install starts with Performance Mode ON.
+    expect(container.read(performanceModeProvider), isTrue);
+    expect(prefs.performanceMode, isTrue);
+
+    // Toggle OFF: the user's choice sticks after the one-time default.
+    container.read(performanceModeProvider.notifier).toggle();
     expect(container.read(performanceModeProvider), isFalse);
     expect(prefs.performanceMode, isFalse);
 
@@ -31,11 +37,15 @@ void main() {
     container.read(performanceModeProvider.notifier).toggle();
     expect(container.read(performanceModeProvider), isTrue);
     expect(prefs.performanceMode, isTrue);
+  });
 
-    // Toggle OFF
-    container.read(performanceModeProvider.notifier).toggle();
-    expect(container.read(performanceModeProvider), isFalse);
-    expect(prefs.performanceMode, isFalse);
+  test('one-time default turns Performance Mode on for an existing install',
+      () async {
+    SharedPreferences.setMockInitialValues({'lw_performance_mode': false});
+    final existing = Prefs(await SharedPreferences.getInstance());
+    expect(existing.performanceMode, isTrue);
+    await existing.setPerformanceMode(false);
+    expect(existing.performanceMode, isFalse);
   });
 
   test('performanceOptimizationsProvider reflects state correctly', () {
@@ -45,9 +55,14 @@ void main() {
       ],
     );
 
-    // Initially OFF
+    // Hardened build: initially ON
     var opts = container.read(performanceOptimizationsProvider);
     expect(opts.length, equals(5));
+    expect(opts.every((o) => o.active), isTrue);
+
+    // Turn OFF
+    container.read(performanceModeProvider.notifier).setPerformanceMode(false);
+    opts = container.read(performanceOptimizationsProvider);
     expect(opts.every((o) => !o.active), isTrue);
 
     // Turn ON

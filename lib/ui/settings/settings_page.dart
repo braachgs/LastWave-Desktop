@@ -3770,6 +3770,9 @@ class _ExperimentalState extends ConsumerState<_Experimental> {
             title: 'Wavy seekbar',
             subtitle: 'Experimental timeline treatment',
           ),
+          // Hardened build: the Windows runner ignores this setting and
+          // always uses Skia, so the switch is hidden there.
+          if (!Platform.isWindows)
           _SwitchRow(
             value: _impeller,
             onChanged: (v) async {

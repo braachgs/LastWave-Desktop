@@ -21,30 +21,15 @@
 // Check renderer.flag or CLI flags to determine graphics engine.
 // Defaults to Skia (ImpellerSwitch::Disabled) to prevent Windows GPU memory
 // regressions, window resize leaks, and shader compilation stalls.
+//
+// Hardened build: only an explicit --enable-impeller on the command line
+// turns Impeller on. renderer.flag (written by the Settings toggle) is
+// ignored, so a stale "impeller" flag from an earlier install can't bring
+// back the GPU memory leaks described above.
 bool ShouldEnableImpeller(const std::vector<std::string>& args) {
   for (const auto& arg : args) {
     if (arg == "--enable-impeller") return true;
     if (arg == "--disable-impeller" || arg == "--no-enable-impeller") return false;
-  }
-  PWSTR appdata = nullptr;
-  if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appdata))) {
-    std::wstring basePath(appdata);
-    ::CoTaskMemFree(appdata);
-    std::wstring paths[] = {
-      basePath + L"\\LastWave\\renderer.flag",
-      basePath + L"\\com.lastwave\\lastwave_desktop\\renderer.flag",
-      basePath + L"\\Clash-Projects\\LastWave\\renderer.flag"
-    };
-    for (const auto& path : paths) {
-      std::ifstream file(path);
-      std::string mode;
-      if (file.is_open() && std::getline(file, mode)) {
-        while (!mode.empty() && (mode.back() == '\r' || mode.back() == ' ' || mode.back() == '\n')) {
-          mode.pop_back();
-        }
-        return mode == "impeller";
-      }
-    }
   }
   return false;
 }
